@@ -1,8 +1,8 @@
 # Kotoba Music Guard — Realtime subtitle prototype
 
-此分支：`0.3.0-alpha1-realtime` / versionCode **14**。未完成真實 API／真機驗收。
+此分支：`0.3.0-alpha2-translate` / versionCode **15**。未完成真實 API／真機驗收。
 
-主線為 Android 未篩選的播放音訊 → 後端 WebSocket → 支援音訊的 Realtime 模型 → App 內繁體中文字幕。
+主線為 Android 未篩選的播放音訊 → 後端 WebSocket → GPT Realtime Translate → OpenCC 字形轉換 → App 內繁體中文字幕。
 不串接本地 VAD、獨立 ASR 或文字翻譯 API。離線診斷另保留，單次最多 5 分鐘。
 
 - [核實現況、API 選擇、價格及限制](docs/realtime-audit.md)
@@ -36,4 +36,5 @@ OpenAI API 金鑰只放後端。App 存取碼只留本次記憶體、不打包�
 關閉即時翻譯開關則執行既有離線診斷，不上傳音訊。
 
 擷取取決於來源 App 是否允許 AudioPlaybackCapture，受保護內容無法保證擷取。
-停止會立即取消連線與未完成尾段；重連期間的音訊不補送，避免舊字幕追趕。
+停止後立刻清除畫面並停止送音訊，後端最多等 5 秒收尾。斷線和換線期間的音訊不補送，可能漏字。
+官方牌價每分鐘 US$0.034，連續一小時約 US$2.04。靜音和 BGM 都會傳送。

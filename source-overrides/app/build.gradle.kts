@@ -7,8 +7,8 @@ android {
         applicationId = "dev.codevibes.kotoba.probe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.3.0-alpha1-realtime"
+        versionCode = 15
+        versionName = "0.3.0-alpha2-translate"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8

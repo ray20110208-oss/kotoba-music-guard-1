@@ -138,8 +138,8 @@ public final class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(22), dp(44), dp(22), dp(28)); root.setBackgroundColor(Color.rgb(245, 246, 250));
         TextView title = tv("Kotoba Music Guard", 27, Color.rgb(20, 24, 35)); title.setTypeface(null, android.graphics.Typeface.BOLD); root.addView(title);
-        root.addView(tv("v0.3.0-alpha1｜即時繁中字幕實驗版；延遲與品質待實測。", 15, Color.rgb(78, 85, 102)), margin(0, 10, 0, 22));
-        liveMode = new Switch(this); liveMode.setText("即時翻譯（上傳音訊；關閉則離線診斷最多 5 分鐘）");
+        root.addView(tv("v0.3.0-alpha2｜GPT Realtime Translate 繁中字幕實驗版", 15, Color.rgb(78, 85, 102)), margin(0, 10, 0, 22));
+        liveMode = new Switch(this); liveMode.setText("即時翻譯（含靜音約 US$2.04／小時）\n關閉則離線診斷，最多 5 分鐘");
         liveMode.setChecked(getSharedPreferences("probe", MODE_PRIVATE).getBoolean("live_mode", true)); root.addView(liveMode);
         relayUrl = new EditText(this); relayUrl.setSingleLine(true);
         relayUrl.setHint("wss://你的後端/v1/live");
@@ -205,10 +205,13 @@ public final class MainActivity extends Activity {
         if (running) { startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP)); return; }
         if (liveMode.isChecked()) {
             String endpoint = relayUrl.getText().toString().trim();
+            String access = relayToken.getText().toString();
+            if (access.trim().startsWith("sk-") || !access.matches("[!-~]{32,}")) {
+                LiveTranslationClient.status = "請用獨立後端存取碼，至少 32 個可見英數符號。請勿貼入 API 金鑰"; return;
+            }
             Uri uri = Uri.parse(endpoint);
             if (!"wss".equals(uri.getScheme()) || uri.getHost() == null || !"/v1/live".equals(uri.getPath())
-                    || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
-                    || relayToken.getText().length() < 32) {
+                    || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
                 LiveTranslationClient.status = "請輸入 wss://後端/v1/live 與至少 32 字元的後端存取碼"; return;
             }
             getSharedPreferences("probe", MODE_PRIVATE).edit().putString("relay_url", endpoint).apply();

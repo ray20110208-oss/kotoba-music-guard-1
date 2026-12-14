@@ -82,27 +82,30 @@ public final class CaptureService extends Service {
                     .setBufferSizeInBytes(Math.max(min * 2, 24_000))
                     .setAudioPlaybackCaptureConfig(config).build();
 
-            int preset = getSharedPreferences("probe", MODE_PRIVATE).getInt("preset", 1);
-            capturePreset = preset;
-            captureVadMode = preset == 3 ? 3 : preset == 2 ? 2 : 1;
-            keptSegments = 0; discardedSegments = 0; segmentId = 0; analyzedFrames = 0;
-            averageGuardUs = 0; maxGuardUs = 0;
-            clearPreviousSegments();
-            getSharedPreferences("probe", MODE_PRIVATE).edit()
-                    .putInt("kept", 0).putInt("discarded", 0)
-                    .putInt("segment_count", 0).apply();
             if (liveMode) {
                 String endpoint = intent.getStringExtra("relay_url");
                 String token = intent.getStringExtra("relay_token");
                 if (endpoint == null || !endpoint.startsWith("wss://") || token == null || token.length() < 32)
                     throw new IllegalArgumentException("缺少安全後端設定");
-                live = new LiveTranslationClient(endpoint, token); live.start();
+                live = new LiveTranslationClient(endpoint, token, message -> {
+                    if (captureEpoch == captureGeneration) stopCapture(message);
+                });
+                live.start();
             } else {
-            segmenter = new VadSegmenter(preset, new SegmentListener());
-            yamnet = new YamnetShadowClassifier(this);
-            diagnosticLogger = new DiagnosticLogger(getFilesDir());
-            getSharedPreferences("probe", MODE_PRIVATE).edit()
-                    .putString("diagnostic_file", diagnosticLogger.getFile().getAbsolutePath()).apply();
+                int preset = getSharedPreferences("probe", MODE_PRIVATE).getInt("preset", 1);
+                capturePreset = preset;
+                captureVadMode = preset == 3 ? 3 : preset == 2 ? 2 : 1;
+                keptSegments = 0; discardedSegments = 0; segmentId = 0; analyzedFrames = 0;
+                averageGuardUs = 0; maxGuardUs = 0;
+                clearPreviousSegments();
+                getSharedPreferences("probe", MODE_PRIVATE).edit()
+                        .putInt("kept", 0).putInt("discarded", 0)
+                        .putInt("segment_count", 0).apply();
+                segmenter = new VadSegmenter(preset, new SegmentListener());
+                yamnet = new YamnetShadowClassifier(this);
+                diagnosticLogger = new DiagnosticLogger(getFilesDir());
+                getSharedPreferences("probe", MODE_PRIVATE).edit()
+                        .putString("diagnostic_file", diagnosticLogger.getFile().getAbsolutePath()).apply();
             }
             record.startRecording(); capturing = true;
             writeBase(liveMode ? "即時翻譯擷取中" : "離線音訊診斷中", true);

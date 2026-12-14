@@ -17,13 +17,16 @@ final class LiveTranslationClient {
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
             .pingInterval(10, TimeUnit.SECONDS).build();
     private final String endpoint, token;
+    private final java.util.function.Consumer<String> onTerminal;
     private WebSocket socket;
     private boolean stopped, ready;
     private int generation, retries;
-    private long audioBytes;
+    private long audioBytes, readyAt;
     private SubtitleBuffer subtitles = new SubtitleBuffer();
     private LiveAudioAdapter adapter;
-    LiveTranslationClient(String endpoint, String token) { this.endpoint = endpoint; this.token = token; }
+    LiveTranslationClient(String endpoint, String token, java.util.function.Consumer<String> onTerminal) {
+        this.endpoint = endpoint; this.token = token; this.onTerminal = onTerminal;
+    }
     synchronized void start() { connect(); }
     private synchronized void connect() {
         if (stopped) return;
@@ -31,6 +34,11 @@ final class LiveTranslationClient {
         ready = false; audioBytes = 0; subtitles = new SubtitleBuffer(); caption = "";
         status = "連線中（尚未上傳音訊）";
         Request request = new Request.Builder().url(endpoint).header("Authorization", "Bearer " + token).build();
+        handler.postDelayed(() -> {
+            synchronized (LiveTranslationClient.this) {
+                if (!ready) retry(epoch, "等待翻譯服務逾時", true);
+            }
+        }, 20000);
         socket = http.newWebSocket(request, new WebSocketListener() {
             @Override public void onMessage(WebSocket ws, String text) {
                 synchronized (LiveTranslationClient.this) {
@@ -40,22 +48,35 @@ final class LiveTranslationClient {
                         String type = e.optString("type");
                         if (type.equals("ready")) {
                             adapter = new LiveAudioAdapter(); ready = true;
+                            readyAt = SystemClock.elapsedRealtime();
                             status = "翻譯中：未篩選音訊正在上傳";
                         } else if (type.equals("caption")) {
-                            long id = e.getLong("id"), end = e.getLong("audioEndMs");
+                            long id = e.getLong("id");
+                            long frameMs = e.optLong("elapsedMs", e.getLong("receivedAudioMs"));
                             String current = e.optString("text");
                             if (current.length() > 2048) { retry(epoch, "字幕超出上限", false); return; }
                             long now = SystemClock.elapsedRealtime();
-                            String display = subtitles.accept(id, end, audioBytes / 48,
+                            String display = subtitles.accept(id, frameMs, audioBytes / 48,
                                     current, e.optBoolean("final"), now);
                             if (display != null) { caption = display; captionAt = now; }
-                        } else if (type.equals("status")) status = "連線狀態：" + e.optString("state");
+                        } else if (type.equals("status")) {
+                            String state = e.getString("state");
+                            String message;
+                            switch (state) {
+                                case "rotate_session": message = "翻譯連線即將到期"; break;
+                                case "quota_exhausted": message = "請檢查 API 額度"; break;
+                                case "target_unconfirmed": message = "服務未確認中文翻譯"; break;
+                                case "provider_rejected": message = "請檢查後端金鑰及翻譯模型權限"; break;
+                                case "rate_limited": message = "翻譯服務流量受限"; break;
+                                default: message = "翻譯中斷（" + state + "）";
+                            }
+                            retry(epoch, message, e.getBoolean("retryable"));
+                        }
                     } catch (Exception ignored) { retry(epoch, "字幕通訊格式錯誤", false); }
                 }
             }
             @Override public void onClosed(WebSocket ws, int code, String reason) {
                 synchronized (LiveTranslationClient.this) {
-                    if (epoch == generation && "rotate_session".equals(reason)) retries = 0;
                     retry(epoch, "連線中斷，音訊缺口不補送", true);
                 }
             }
@@ -63,7 +84,7 @@ final class LiveTranslationClient {
             @Override public void onFailure(WebSocket ws, Throwable error, Response response) {
                 int code = response == null ? 0 : response.code();
                 retry(epoch, code == 401 ? "後端驗證失敗" : code == 503 ? "後端尚未設定憑證" : "連線失敗",
-                        code != 401 && code != 503);
+                        code == 0 || code == 429 || (code >= 500 && code != 503));
             }
         });
     }
@@ -80,11 +101,14 @@ final class LiveTranslationClient {
     }
     private synchronized void retry(int epoch, String message, boolean recoverable) {
         if (stopped || epoch != generation) return;
+        if (ready && SystemClock.elapsedRealtime() - readyAt >= 30000) retries = 0;
         ++generation; ready = false; caption = ""; subtitles = new SubtitleBuffer();
         if (socket != null) socket.cancel();
         handler.removeCallbacksAndMessages(null);
         if (!recoverable || retries >= 5) {
-            status = message + "；請停止後重新開始"; return;
+            status = message;
+            handler.post(() -> onTerminal.accept(message));
+            return;
         }
         int delay = Math.min(16000, 1000 << retries++);
         status = message + "；" + delay / 1000 + " 秒後重連";
@@ -92,10 +116,15 @@ final class LiveTranslationClient {
     }
     synchronized void stop() {
         if (stopped) return;
+        boolean wasReady = ready;
         stopped = true; ++generation; ready = false;
         handler.removeCallbacksAndMessages(null);
-        if (socket != null) socket.cancel();
-        caption = ""; status = "已停止翻譯（未完成尾段已取消）";
+        // Stop displaying immediately. Give the relay bounded time to close the session.
+        if (socket != null) {
+            if (wasReady && socket.send("{\"type\":\"stop\"}")) handler.postDelayed(socket::cancel, 6500);
+            else socket.cancel();
+        }
+        caption = ""; status = "已停止翻譯";
         http.dispatcher().executorService().shutdown(); http.connectionPool().evictAll();
     }
 }

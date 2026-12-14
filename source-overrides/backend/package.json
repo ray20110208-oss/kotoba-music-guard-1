@@ -1,6 +1,6 @@
 {
   "name": "kotoba-realtime-relay",
-  "version": "0.3.0-alpha1",
+  "version": "0.3.0-alpha2",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "https-proxy-agent": "9.1.0",
+    "opencc-js": "1.4.2",
     "ws": "8.23.0"
   }
 }
